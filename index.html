@@ -879,6 +879,11 @@ function openEditor(entry, type, draft, startAt){
     if (e.Type === 'Job' && !e.JobNo) return $('#edErr').textContent = 'Choose a job number';
     const day = dayEntries(e.Date).filter(x => x.EntryID !== e.EntryID);
     if (sumPaid(day) + (isPaid(e) ? e.Hours : 0) > 18 && !confirm('That makes over 18 paid hours on this day. Save anyway?')) return;
+    // warn when this entry's times overlap another finished entry that day (would double-count)
+    if (isWork(e) && e.Start && e.End) {
+      const hit = day.filter(x => isWork(x) && x.Start && x.End && x.Start < e.End && e.Start < x.End)[0];
+      if (hit && !confirm(`This overlaps ${hit.JobNo || hit.Type} (${to12(hit.Start)}–${to12(hit.End)}). The same time would count twice. Save anyway?`)) return;
+    }
     // starting a new job ends the one that's still running
     const open = isWork(e) && e.Start ? day.filter(x => isWork(x) && x.Start && !x.End && x.Start <= e.Start) : [];
     if (open.length && confirm(`End ${open.map(x => x.JobNo || x.Type).join(', ')} at ${to12(e.Start)}?`)) open.forEach(x => endEntry(x, e.Start));

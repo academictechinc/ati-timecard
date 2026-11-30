@@ -150,7 +150,7 @@ table.t{width:100%;border-collapse:collapse}
     <div id="apiRow"><label>Server link (Apps Script URL, or <b>demo</b>)</label><input type="text" id="lgApi" placeholder="https://script.google.com/macros/s/…/exec"></div>
     <label>Your name</label><input type="text" id="lgUser" autocomplete="username">
     <label>Password</label><input type="password" id="lgPw" autocomplete="current-password">
-    <div id="lgDemo" class="help hidden" style="margin-top:8px">Demo sign-in: name <b>Demo</b>, password <b>demodemo</b></div>
+    <div id="lgDemo" class="help hidden" style="margin-top:8px">Demo sign-in: name <b>Demo</b>, password <b>demodemo</b> (office) · or <b>Sales</b> / <b>salesdemo</b> (sales view)</div>
     <div class="err" id="lgErr"></div>
     <button class="btn pri" id="lgGo" style="width:100%;padding:10px">Sign in</button>
   </div>
@@ -172,7 +172,7 @@ table.t{width:100%;border-collapse:collapse}
   </header>
   <div class="loading hidden" id="loading"></div>
   <div class="toolbar" id="toolbar">
-    <div class="seg" id="rangeMode"><button data-m="period" class="on">Pay period</button><button data-m="week">Week</button><button data-m="custom">Custom</button></div>
+    <div class="seg" id="rangeMode"><button data-m="period" class="on">Pay period</button><button data-m="week">Week</button><button data-m="custom">Custom</button><button data-m="all" id="allBtn">All time</button></div>
     <div class="period">
       <button class="btn" id="pPrev">‹</button>
       <div class="lbl" id="pLabel"></div>
@@ -268,7 +268,7 @@ async function login(){
     const r = await call('adminLogin', { user: S.user, password: pw });
     localStorage.setItem('tto.api', S.api); localStorage.setItem('tto.user', S.user);
     $('#lgPw').value = ''; S.lastAct = Date.now();
-    S.settings = r.settings; S.me = r.user; S.bootstrap = r.bootstrap;
+    S.settings = r.settings; S.me = r.user; S.bootstrap = r.bootstrap; S.role = r.role || 'Office';
     start();
   } catch (e) { $('#lgErr').textContent = e.message; }
 }
@@ -298,6 +298,7 @@ $('#chgPw').onclick = () => {
 /* ---------- ranges ---------- */
 function weekStartOf(s){ const ws = S.settings.WeekStart || 0; const back = (parse(s).getDay() - ws + 7) % 7; return addDays(s, -back); }
 function periodOf(s){
+  if (S.mode === 'all') return ['2000-01-01', '2099-12-31'];
   if (S.mode === 'week') { const a = weekStartOf(s); return [a, addDays(a, 6)]; }
   if (S.mode === 'custom') return [S.cFrom || weekStartOf(s), S.cTo || addDays(weekStartOf(s), 6)];
   const len = S.settings.PayPeriod === 'weekly' ? 7 : 14;
@@ -310,19 +311,32 @@ function range(){ return periodOf(S.anchor); }
 function weeksIn(from, to){ const out = []; let w = weekStartOf(from); while (w <= to) { out.push(w); w = addDays(w, 7); } return out; }
 
 /* ---------- load ---------- */
+const isSales = () => S.role === 'Sales';
 async function start(){
-  S.view = 'payroll';
+  S.view = isSales() ? 'jobhours' : 'payroll';
+  if (isSales()) S.mode = 'all';
   $('#vLogin').classList.add('hidden'); $('#vApp').classList.remove('hidden');
   $('#coName').textContent = S.settings.CompanyName || '';
   await load();
 }
 async function load(){
   const [from, to] = range();
+  // Sales, and "All time" on Job Hours, use the server's per-job totals instead of pulling every entry
+  if (isSales() || S.mode === 'all') {
+    try {
+      const r = await call('salesLoad', S.mode === 'all' ? {} : { from, to });
+      S.rows = r.rows; S.jobs = r.jobs; S.settings = Object.assign({}, S.settings, r.settings); S.me = r.user; S.role = r.role;
+      if (isSales()) S.employees = r.employees;
+      $('#meName').textContent = S.me;
+    } catch (e) { fail(e); }
+    render(); return;
+  }
+  S.rows = null;
   // fetch whole workweeks so overtime is computed on full weeks
   const f = weekStartOf(from), t = addDays(weekStartOf(to), 6);
   try {
     const r = await call('adminLoad', { from: f, to: t });
-    S.employees = r.employees; S.jobs = r.jobs; S.entries = r.entries; S.settings = r.settings; S.users = r.users || []; S.activity = r.activity || {}; S.me = r.user; S.bootstrap = r.bootstrap;
+    S.employees = r.employees; S.jobs = r.jobs; S.entries = r.entries; S.settings = r.settings; S.users = r.users || []; S.activity = r.activity || {}; S.me = r.user; S.bootstrap = r.bootstrap; S.role = 'Office';
     $('#meName').textContent = S.me;
     $('#coName').textContent = S.settings.CompanyName || '';
     S.sel.clear();
@@ -353,7 +367,9 @@ function dayInfo(entriesForDay){
   // unpaid gaps between timed entries (e.g. 12:00–12:45 with nothing logged)
   let gapMin = 0; const timed = work.filter(e => e.Start && e.End).sort((a, b) => a.Start.localeCompare(b.Start));
   for (let i = 1; i < timed.length; i++) { const a = timed[i - 1].End, b = timed[i].Start; if (b > a) gapMin += (+b.slice(0,2)*60 + +b.slice(3)) - (+a.slice(0,2)*60 + +a.slice(3)); }
-  return { card: null, lines, asg, paid, bal: null, lunchH, brkMin, gapMin, first: starts[0] || '', last: ends[ends.length - 1] || '' };
+  const overlaps = [];
+  for (let i = 1; i < timed.length; i++) { const a = timed[i - 1], b = timed[i]; if (b.Start < a.End) overlaps.push(to12(b.Start) + '–' + to12(a.End < b.End ? a.End : b.End)); }
+  return { card: null, lines, asg, paid, bal: null, lunchH, brkMin, gapMin, overlaps, first: starts[0] || '', last: ends[ends.length - 1] || '' };
 }
 function byDate(list){ const m = {}; list.forEach(e => { (m[e.Date] = m[e.Date] || []).push(e); }); return m; }
 function paidOnDates(dmap, test){ return Object.keys(dmap).filter(test).reduce((s, d) => s + dayInfo(dmap[d]).paid, 0); }
@@ -361,6 +377,7 @@ function paidOnDates(dmap, test){ return Object.keys(dmap).filter(test).reduce((
 function dayProblems(empId, d, info){
   const out = [], dl = DOW[parse(d).getDay()] + ' ' + fmtS(d);
   info.lines.filter(e => (e.Type === 'Job' || e.Type === 'Shop' || e.Type === 'Travel') && e.Start && !e.End).forEach(e => out.push({ t: (e.JobNo || e.Type) + ' has no end time ' + dl, bad: true }));
+  (info.overlaps || []).forEach(o => out.push({ t: 'Overlapping time ' + o + ' ' + dl, bad: true }));
   if (info.bal !== null && info.bal > 0.009) out.push({ t: h2(info.bal) + ' hrs not on a job ' + dl, bad: true, bal: true });
   if (info.bal !== null && info.bal < -0.009) out.push({ t: 'Jobs over day by ' + h2(-info.bal) + ' ' + dl, bad: true, bal: true });
   return out;
@@ -417,10 +434,15 @@ function statusOf(st){
 /* ---------- render ---------- */
 function render(){
   const [from, to] = range();
-  $('#pLabel').innerHTML = `${fmtS(from)} – ${fmtS(to)}, ${parse(to).getFullYear()}<small>${S.mode === 'period' ? (S.settings.PayPeriod === 'weekly' ? 'Weekly' : 'Bi-weekly') + ' pay period' : S.mode === 'week' ? 'Workweek' : 'Custom range'}${from <= todayISO() && todayISO() <= to ? ' · current' : ''}</small>`;
+  $('#pLabel').innerHTML = S.mode === 'all' ? `All time<small>every hour ever posted</small>` : `${fmtS(from)} – ${fmtS(to)}, ${parse(to).getFullYear()}<small>${S.mode === 'period' ? (S.settings.PayPeriod === 'weekly' ? 'Weekly' : 'Bi-weekly') + ' pay period' : S.mode === 'week' ? 'Workweek' : 'Custom range'}${from <= todayISO() && todayISO() <= to ? ' · current' : ''}</small>`;
   $('#customRange').classList.toggle('hidden', S.mode !== 'custom');
   $('#customRange').style.display = S.mode === 'custom' ? 'flex' : '';
-  ['#pPrev','#pNext','#pToday'].forEach(s => $(s).classList.toggle('hidden', S.mode === 'custom'));
+  ['#pPrev','#pNext','#pToday'].forEach(s => $(s).classList.toggle('hidden', S.mode === 'custom' || S.mode === 'all'));
+  $('#allBtn').classList.toggle('hidden', S.view !== 'jobhours');
+  // Sales: Job Hours only, view only
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('hidden', isSales() && b.dataset.v !== 'jobhours'));
+  ['#xlsBtn','#printBtn'].forEach(x => $(x).classList.toggle('hidden', isSales()));
+  $('header.bar .logo small').textContent = isSales() ? 'Sales' : 'Office';
   document.querySelectorAll('#rangeMode button').forEach(b => b.classList.toggle('on', b.dataset.m === S.mode));
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === S.view));
   const pend = S.jobs.filter(j => j.Status === 'Pending').length;
@@ -498,7 +520,7 @@ function renderSheets(){
       for (let d = w.ws > from ? w.ws : from; d <= w.we && d <= to; d = addDays(d, 1)) {
         const list = s.list.filter(e => e.Date === d).sort((a, b) => (a.Type === 'Day' ? -1 : b.Type === 'Day' ? 1 : 0) || (a.Start || '99').localeCompare(b.Start || '99'));
         const info = dayInfo(list);
-        const cardTxt = info.first ? `${to12(info.first)} – ${info.last ? to12(info.last) : '?'} · Breaks ${info.brkMin ? info.brkMin + 'm' : 'none'}${info.gapMin ? ' · Gaps ' + info.gapMin + 'm' : ''}` : '';
+        const cardTxt = info.first ? `${to12(info.first)} – ${info.last ? to12(info.last) : '?'} · Breaks ${info.brkMin ? info.brkMin + 'm' : 'none'}${info.gapMin ? ' · Gaps ' + info.gapMin + 'm' : ''}${info.overlaps.length ? ` · <span class="flag bad">overlap ${esc(info.overlaps.join(', '))}</span>` : ''}` : '';
         const balTxt = '';
         body += `<tr class="daysep"><td colspan="10">${fmtL(d)} <span style="margin-left:14px;font-weight:500">${cardTxt}${balTxt}</span><span style="float:right" class="num">${list.length ? h2(info.paid + sum(list, e => e.Type === 'PTO' || e.Type === 'Holiday')) + ' paid' : '<span class="muted">no time</span>'}</span></td></tr>`;
         body += list.map(e => { const j = job(e.JobNo); return `<tr data-id="${esc(e.EntryID)}">
@@ -613,6 +635,14 @@ function editEntry(e){
 /* JOB HOURS */
 function jobHoursData(){
   const m = {};
+  if (S.rows) {
+    S.rows.forEach(x => {
+      const r = m[x.JobNo] = m[x.JobNo] || { JobNo: x.JobNo, labor: 0, travel: 0, techs: {}, rows: [] };
+      r.labor += x.labor; r.travel += x.travel;
+      r.techs[x.EmpID] = { labor: x.labor, travel: x.travel, days: x.days };
+    });
+    return Object.values(m).sort((a, b) => (b.labor + b.travel) - (a.labor + a.travel));
+  }
   S.entries.filter(inRange).filter(e => e.JobNo && (e.Type === 'Job' || e.Type === 'Travel')).forEach(e => {
     const r = m[e.JobNo] = m[e.JobNo] || { JobNo: e.JobNo, labor: 0, travel: 0, techs: {}, rows: [] };
     if (e.Type === 'Job') r.labor += +e.Hours; else r.travel += +e.Hours;
@@ -625,10 +655,10 @@ function jobHoursData(){
 function renderJobHours(){
   const q = S.jobQ.toLowerCase();
   const data = jobHoursData().filter(r => { const j = job(r.JobNo) || {}; return !q || (r.JobNo + ' ' + (j.Customer || '') + ' ' + (j.CustomerName || '') + ' ' + (j.Description || '')).toLowerCase().includes(q); });
-  const shop = sum(S.entries.filter(inRange), e => e.Type === 'Shop');
+  const shop = S.rows ? null : sum(S.entries.filter(inRange), e => e.Type === 'Shop');
   const T = k => data.reduce((s, r) => s + r[k], 0);
   $('#view').innerHTML = `
-    <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px"><input class="search" id="jq" placeholder="Filter by job #, customer name or abbrev., description" value="${esc(S.jobQ)}"><span class="muted">${data.length} jobs with time · Shop/office (non-job): <b class="num">${h2(shop)}</b> hrs</span></div>
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px"><input class="search" id="jq" placeholder="Filter by job #, customer name or abbrev., description" value="${esc(S.jobQ)}"><span class="muted">${data.length} jobs with time${shop === null ? '' : ` · Shop/office (non-job): <b class="num">${h2(shop)}</b> hrs`}</span></div>
     <div class="panel"><h3>Hours by job <span class="muted" style="font-weight:500">— click a row for tech breakdown</span></h3>
     <table class="t"><thead><tr><th>Job #</th><th>Customer</th><th>Description</th><th class="n">Labor</th><th class="n">Travel</th><th class="n">Total</th><th>Techs</th></tr></thead><tbody>
     ${data.map(r => { const j = job(r.JobNo) || {}; const open = S.expanded.has(r.JobNo); return `<tr class="click" data-j="${esc(r.JobNo)}">
@@ -636,7 +666,7 @@ function renderJobHours(){
       <td>${esc(j.Customer || '')}${j.CustomerName ? `<span class="custname">${esc(j.CustomerName)}</span>` : ''}</td><td class="muted">${esc(j.Description || '')}</td>
       <td class="n">${h2(r.labor)}</td><td class="n">${hz(r.travel)}</td><td class="n"><b>${h2(r.labor + r.travel)}</b></td>
       <td class="muted">${Object.keys(r.techs).map(empName).join(', ')}</td></tr>
-      ${open ? `<tr class="expand"><td colspan="7"><table class="inner">${Object.entries(r.techs).map(([id, t]) => `<tr><td style="width:220px"><b>${esc(empName(id))}</b></td><td class="num">${t.days.size} day(s)</td><td class="num">Labor ${h2(t.labor)}</td><td class="num">Travel ${h2(t.travel)}</td><td class="num"><b>${h2(t.labor + t.travel)}</b></td></tr>`).join('')}</table></td></tr>` : ''}`; }).join('')}
+      ${open ? `<tr class="expand"><td colspan="7"><table class="inner">${Object.entries(r.techs).map(([id, t]) => `<tr><td style="width:220px"><b>${esc(empName(id))}</b></td><td class="num">${typeof t.days === 'number' ? t.days : t.days.size} day(s)</td><td class="num">Labor ${h2(t.labor)}</td><td class="num">Travel ${h2(t.travel)}</td><td class="num"><b>${h2(t.labor + t.travel)}</b></td></tr>`).join('')}</table></td></tr>` : ''}`; }).join('')}
     <tr class="tot"><td colspan="3">Total</td><td class="n">${h2(T('labor'))}</td><td class="n">${h2(T('travel'))}</td><td class="n">${h2(T('labor') + T('travel'))}</td><td></td></tr>
     </tbody></table></div>`;
   $('#jq').oninput = e => { S.jobQ = e.target.value; const pos = e.target.selectionStart; renderJobHours(); $('#jq').focus(); $('#jq').setSelectionRange(pos, pos); };
@@ -834,12 +864,12 @@ function renderEmps(){
     <p class="muted">PINs are stored scrambled, so nobody (including the office) can look one up. If a tech forgets theirs, reset it and give them the new one. Five wrong PINs locks that tech out for 15 minutes, and a reset unlocks them right away.<br>
     Set the <b>Payroll / QuickBooks name</b> to match QuickBooks exactly. Inactive employees can't sign in, and their past time is kept.</p>
 
-    <div style="display:flex;align-items:center;margin:26px 0 12px"><h2 style="margin:0;font-size:18px">Office users</h2><span class="muted" style="margin-left:10px">people who can sign in to this dashboard</span><span class="spacer"></span><button class="btn pri" id="addUser">＋ Add office user</button></div>
-    <div class="panel"><table class="t"><thead><tr><th>Name</th><th>Status</th><th>Created</th><th>Last sign-in</th><th></th></tr></thead><tbody>
-    ${S.users.map(u => `<tr><td><b>${esc(u.Name)}</b>${u.Name === S.me ? ' <span class="muted">(you)</span>' : ''}</td><td>${String(u.Active).toUpperCase() === 'FALSE' ? '<span class="pill Closed">Inactive</span>' : '<span class="pill Active">Active</span>'}</td><td class="muted">${esc(u.CreatedAt)}</td><td class="muted">${esc(u.LastLogin)}</td>
-      <td style="white-space:nowrap"><button class="btn sm" data-ureset="${esc(u.Name)}">Reset password</button> <button class="btn sm" data-utoggle="${esc(u.Name)}">${String(u.Active).toUpperCase() === 'FALSE' ? 'Activate' : 'Deactivate'}</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No office users yet. Create one for each person in accounting.</td></tr>'}
+    <div style="display:flex;align-items:center;margin:26px 0 12px"><h2 style="margin:0;font-size:18px">Office &amp; sales users</h2><span class="muted" style="margin-left:10px">people who can sign in to this dashboard</span><span class="spacer"></span><button class="btn pri" id="addUser">＋ Add user</button></div>
+    <div class="panel"><table class="t"><thead><tr><th>Name</th><th>Role</th><th>Status</th><th>Created</th><th>Last sign-in</th><th></th></tr></thead><tbody>
+    ${S.users.map(u => `<tr><td><b>${esc(u.Name)}</b>${u.Name === S.me ? ' <span class="muted">(you)</span>' : ''}</td><td>${(u.Role || 'Office') === 'Sales' ? '<span class="pill Submitted">Sales · Job Hours only</span>' : '<span class="pill Open">Office</span>'}</td><td>${String(u.Active).toUpperCase() === 'FALSE' ? '<span class="pill Closed">Inactive</span>' : '<span class="pill Active">Active</span>'}</td><td class="muted">${esc(u.CreatedAt)}</td><td class="muted">${esc(u.LastLogin)}</td>
+      <td style="white-space:nowrap"><button class="btn sm" data-urole="${esc(u.Name)}">${(u.Role || 'Office') === 'Sales' ? 'Make Office' : 'Make Sales'}</button> <button class="btn sm" data-ureset="${esc(u.Name)}">Reset password</button> <button class="btn sm" data-utoggle="${esc(u.Name)}">${String(u.Active).toUpperCase() === 'FALSE' ? 'Activate' : 'Deactivate'}</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No office users yet. Create one for each person in accounting.</td></tr>'}
     </tbody></table></div>
-    <p class="muted">Each person signs in with their own name and password, so approvals and edits show who made them. Passwords need at least 8 characters and are stored scrambled. Five wrong tries locks that name out for 15 minutes.</p>
+    <p class="muted"><b>Office</b> users get the full dashboard. <b>Sales</b> users only see Job Hours (hours per job and per tech, view only, no export or print). The server enforces this, not just the screen. Each person signs in with their own name and password, so approvals and edits show who made them. Passwords need at least 8 characters and are stored scrambled. Five wrong tries locks that name out for 15 minutes.</p>
 
     <div style="display:flex;align-items:center;margin:26px 0 12px"><h2 style="margin:0;font-size:18px">Settings</h2></div>
     <div class="panel"><div style="padding:14px;display:flex;gap:24px;align-items:flex-end;flex-wrap:wrap">
@@ -864,6 +894,11 @@ function renderEmps(){
     try { await call('adminRevokeAll'); toast('Everyone else has been signed out'); } catch (e) { fail(e); }
   };
   document.querySelectorAll('[data-ureset]').forEach(b => b.onclick = () => editUser(S.users.find(u => u.Name === b.dataset.ureset)));
+  document.querySelectorAll('[data-urole]').forEach(b => b.onclick = async () => {
+    const u = S.users.find(x => x.Name === b.dataset.urole); const to = (u.Role || 'Office') === 'Sales' ? 'Office' : 'Sales';
+    if (!confirm(to === 'Sales' ? `Make ${u.Name} a Sales user? They'll only see Job Hours (view only).` : `Give ${u.Name} full Office access?`)) return;
+    try { const r = await call('adminSaveUser', { officeUser: { Name: u.Name, Role: to, Active: u.Active } }); S.users = r.users; toast(`${u.Name} is now ${to}`); render(); } catch (e) { fail(e); }
+  });
   document.querySelectorAll('[data-utoggle]').forEach(b => b.onclick = async () => {
     const u = S.users.find(x => x.Name === b.dataset.utoggle); const act = String(u.Active).toUpperCase() === 'FALSE';
     if (!act && !confirm(`Deactivate ${u.Name}? They won't be able to sign in.`)) return;
@@ -911,13 +946,13 @@ function editUser(u){
   const isNew = !u;
   modal(`<h3>${isNew ? 'Add office user' : 'Reset password — ' + esc(u.Name)}</h3>
     <div class="form" style="grid-template-columns:1fr">
-      ${isNew ? '<div><label>Name (what they type to sign in)</label><input id="uN" placeholder="e.g. Kim Smith"></div>' : ''}
+      ${isNew ? '<div><label>Name (what they type to sign in)</label><input id="uN" placeholder="e.g. Kim Smith"></div><div><label>Role</label><select id="uR"><option value="Office">Office: full access</option><option value="Sales">Sales: Job Hours only, view only</option></select></div>' : ''}
       <div><label>${isNew ? 'Temporary password' : 'New password'} (8+ characters)</label><input id="uP" type="text" autocomplete="off"></div>
     </div><p class="help" style="margin-top:10px">They can change it later with <b>Change password</b> at the top of the dashboard.</p>
     <div class="err" id="uErr"></div><div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" id="uGo">${isNew ? 'Add user' : 'Set password'}</button></div>`);
   $('#uGo').onclick = async () => {
     try {
-      const r = await call('adminSaveUser', { officeUser: isNew ? { Name: $('#uN').value, Password: $('#uP').value, isNew: true } : { Name: u.Name, Password: $('#uP').value, Active: u.Active } });
+      const r = await call('adminSaveUser', { officeUser: isNew ? { Name: $('#uN').value, Password: $('#uP').value, Role: $('#uR').value, isNew: true } : { Name: u.Name, Password: $('#uP').value, Active: u.Active } });
       S.users = r.users; closeModal();
       if (r.bootstrapOver) { signOutLocal('Office user created. The setup password no longer works. Sign in with your new name and password.'); return; }
       toast(isNew ? 'Office user added' : 'Password updated'); render();
@@ -983,6 +1018,8 @@ function renderQB(){
   const r = qbLines({ approvedOnly: S.qbApprovedOnly, skipExported: S.qbSkipExported });
   const missing = Object.keys(r.missingJobs);
   const noCo = false;
+  // a paid line with no payroll item is refused by QuickBooks; say which setting is blank
+  const blankPI = [...new Set(r.lines.filter(l => l.xfer && !String(l.pitem || '').trim()).map(l => l.e.Type === 'PTO' ? 'PTO' : l.e.Type === 'Holiday' ? 'holiday' : l.ot ? 'overtime' : 'regular'))];
   // days whose job lines don't match the In/Out card would pay the wrong hours, so they block the export
   const dayIssues = [];
   activeEmps().forEach(emp => { const dm = byDate(S.entries.filter(e => e.EmpID === emp.EmpID && inRange(e)));
@@ -1009,6 +1046,7 @@ function renderQB(){
         ${r.skippedExported ? `<div class="muted" style="margin-bottom:6px">${r.skippedExported} entries were already sent to QuickBooks and are skipped.</div>` : ''}
         ${r.editedAfter ? `<div class="flag bad" style="display:block;padding:8px 10px;margin-bottom:6px">${r.editedAfter} entries were changed after they were sent to QuickBooks. Fix those in QuickBooks by hand (look for "edited after QB" on the Timesheets tab).</div>` : ''}
         ${noCo ? `<div class="flag bad" style="display:block;padding:8px 10px;margin-bottom:6px">Fill in the QuickBooks company name and create time on the right before exporting.</div>` : ''}
+        ${blankPI.length ? `<div class="flag bad" style="display:block;padding:8px 10px;margin-bottom:6px">Fill in the <b>${blankPI.map(x => 'Payroll item — ' + x).join('</b> and <b>')}</b> setting on the right. QuickBooks rejects paid hours without a payroll item.</div>` : ''}
         ${dayIssues.length ? `<div class="panel" style="margin:10px 0;border-color:#f3c6c2"><h3 style="background:var(--badbg)">Fix these days first (${dayIssues.length}). Job hours must match each tech's In/Out/Lunch</h3>
           <table class="t">${dayIssues.map(x => `<tr class="click" data-goemp="${esc(x.emp.EmpID)}"><td style="width:200px"><b>${esc(x.emp.Name)}</b></td><td>${esc(x.t)}</td><td style="text-align:right"><span class="btn link sm">Open timesheet ›</span></td></tr>`).join('')}</table></div>` : ''}
         ${missing.length ? `<div class="panel" style="margin:10px 0;border-color:#f1d29b"><h3 style="background:var(--warnbg)">Jobs need their QuickBooks Customer:Job name (${missing.length})</h3>
@@ -1017,7 +1055,7 @@ function renderQB(){
           <datalist id="qbDL0">${[...new Set(S.jobs.map(x => x.QBJob).filter(Boolean))].map(v => `<option value="${esc(v)}">`).join('')}</datalist>
           <div style="padding:10px 14px;text-align:right"><button class="btn pri sm" id="qbSaveJobs">Save names</button></div></div>` : ''}
         <div style="display:flex;gap:10px;align-items:center;margin-top:12px">
-          <button class="btn acc" id="qbGo" ${!r.lines.length || noCo || missing.length || dayIssues.length ? 'disabled' : ''}>⬇ Download .IIF for QuickBooks</button>
+          <button class="btn acc" id="qbGo" ${!r.lines.length || noCo || missing.length || dayIssues.length || blankPI.length ? 'disabled' : ''}>⬇ Download .IIF for QuickBooks</button>
           ${S.lastExport ? `<span class="muted">Last export marked ${S.lastExport.ids.length} entries as sent. <button class="btn link sm" id="qbUndo">Undo mark</button></span>` : ''}
         </div>
       </div>
@@ -1184,7 +1222,9 @@ function finishPrint(html){
 }
 
 /* ---------- wiring ---------- */
-$('#tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.view = b.dataset.v; S.jobQ = ''; render(); };
+$('#tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.view = b.dataset.v; S.jobQ = '';
+  if (S.mode === 'all' && S.view !== 'jobhours') { S.mode = 'period'; load(); return; }
+  render(); };
 $('#rangeMode').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.m === 'custom') { const [f, t] = range(); S.cFrom = f; S.cTo = t; $('#cFrom').value = f; $('#cTo').value = t; }
@@ -1200,7 +1240,7 @@ $('#printBtn').onclick = doPrint;
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 (async function boot(){
-  if (S.api && S.token) { try { const r = await call('adminPing'); start(); return; } catch (e) { ss.clear(); S.token = null; showLogin(e.auth ? e.message : ''); return; } }
+  if (S.api && S.token) { try { const r = await call('adminPing'); S.role = r.role || 'Office'; start(); return; } catch (e) { ss.clear(); S.token = null; showLogin(e.auth ? e.message : ''); return; } }
   showLogin();
 })();
 </script>
