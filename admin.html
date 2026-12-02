@@ -456,13 +456,18 @@ function render(){
   ({ payroll: renderPayroll, sheets: renderSheets, jobhours: renderJobHours, jobs: renderJobs, emps: renderEmps, qb: renderQB })[S.view]();
 }
 
+const isSalaryEmp = e => (e && e.Class) === 'Sales';
+const salaryIds = () => new Set(S.employees.filter(isSalaryEmp).map(e => e.EmpID));
+function hourlyEmps(){ return activeEmps().filter(e => !isSalaryEmp(e)); }
+function salaryEmps(){ return activeEmps().filter(isSalaryEmp); }
 function activeEmps(){
   return S.employees.filter(e => String(e.Active).toUpperCase() !== 'FALSE' || S.entries.some(x => x.EmpID === e.EmpID && inRange(x))).sort((a, b) => a.Name.localeCompare(b.Name));
 }
 
 /* PAYROLL */
 function renderPayroll(){
-  const rows = activeEmps().map(e => ({ e, s: summarize(e.EmpID) }));
+  const rows = hourlyEmps().map(e => ({ e, s: summarize(e.EmpID) }));
+  const srows = salaryEmps().map(e => ({ e, s: summarize(e.EmpID) }));
   const T = k => rows.reduce((s, r) => s + r.s[k], 0);
   const submitted = S.entries.filter(x => inRange(x) && x.Status === 'Submitted').length;
   const open = S.entries.filter(x => inRange(x) && x.Status === 'Open').length;
@@ -487,6 +492,12 @@ function renderPayroll(){
       <td>${s.flags.slice(0, 3).map(f => `<span class="flag ${f.bad ? 'bad' : ''}">${esc(f.t)}</span>`).join('')}${s.flags.length > 3 ? `<span class="flag">+${s.flags.length - 3} more</span>` : ''}</td></tr>`).join('')}
     <tr class="tot"><td>Total (${rows.length})</td><td></td><td class="n">${h2(T('job'))}</td><td class="n">${h2(T('shop'))}</td><td class="n">${h2(T('travel'))}</td><td class="n">${h2(T('reg'))}</td><td class="n">${h2(T('ot'))}</td><td class="n">${h2(T('pto'))}</td><td class="n">${h2(T('hol'))}</td><td class="n">${h2(T('reg') + T('ot') + T('pto') + T('hol'))}</td><td class="n">${h2(T('brk'))}</td><td colspan="2"></td></tr>
     </tbody></table></div>
+    ${srows.length ? `<div class="panel"><h3>Sales (salary): job costing only <span class="muted" style="font-weight:500">— not paid hourly, not in the QuickBooks .IIF. Download their job hours on the QuickBooks tab.</span></h3>
+    <table class="t"><thead><tr><th>Employee</th><th class="n">Days</th><th class="n">Job</th><th class="n">Shop</th><th class="n">Travel</th><th class="n">Total hrs</th><th class="n">PTO / Hol</th><th>Status</th><th>Check</th></tr></thead><tbody>
+    ${srows.map(({ e, s }) => `<tr class="click" data-emp="${esc(e.EmpID)}"><td><b>${esc(e.Name)}</b> <span class="pill Submitted">Sales</span></td>
+      <td class="n">${s.days || '<span class="zero">–</span>'}</td><td class="n">${hz(s.job)}</td><td class="n">${hz(s.shop)}</td><td class="n">${hz(s.travel)}</td><td class="n"><b>${hz(s.job + s.shop + s.travel)}</b></td><td class="n">${hz(s.pto + s.hol)}</td>
+      <td>${statusOf(s.st)}</td><td>${s.flags.slice(0, 3).map(f => `<span class="flag ${f.bad ? 'bad' : ''}">${esc(f.t)}</span>`).join('')}</td></tr>`).join('')}
+    </tbody></table></div>` : ''}
     <p class="muted">Click an employee to review, edit, approve or send back their timesheet.</p>`;
   document.querySelectorAll('#view tr[data-emp]').forEach(tr => tr.onclick = () => { S.emp = tr.dataset.emp; S.view = 'sheets'; render(); });
   $('#apprAll').onclick = async () => {
@@ -540,7 +551,7 @@ function renderSheets(){
   $('#view').innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap">
       <div class="empsel"><button class="btn" id="ePrev" ${idx <= 0 ? 'disabled' : ''}>‹</button>
-        <select id="empPick">${emps.map(e => `<option value="${esc(e.EmpID)}" ${e.EmpID === S.emp ? 'selected' : ''}>${esc(e.Name)}</option>`).join('')}</select>
+        <select id="empPick">${emps.map(e => `<option value="${esc(e.EmpID)}" ${e.EmpID === S.emp ? 'selected' : ''}>${esc(e.Name)}${isSalaryEmp(e) ? ' (Sales, salary)' : ''}</option>`).join('')}</select>
         <button class="btn" id="eNext" ${idx >= emps.length - 1 ? 'disabled' : ''}>›</button></div>
       ${s ? `<div class="muted">Regular <b class="num" style="color:var(--ink)">${h2(s.reg)}</b> · OT <b class="num ot">${h2(s.ot)}</b> · PTO/Hol <b class="num" style="color:var(--ink)">${h2(s.pto + s.hol)}</b> · ${statusOf(s.st)}</div>` : ''}
       <span class="spacer"></span>
@@ -856,12 +867,14 @@ function renderEmps(){
   const list = S.employees.slice().sort((a, b) => (String(b.Active).toUpperCase() !== 'FALSE') - (String(a.Active).toUpperCase() !== 'FALSE') || a.Name.localeCompare(b.Name));
   $('#view').innerHTML = `
     <div style="display:flex;align-items:center;margin-bottom:12px"><h2 style="margin:0;font-size:18px">Technicians</h2><span class="spacer"></span><button class="btn pri" id="addEmp">＋ Add employee</button></div>
-    <div class="panel"><table class="t"><thead><tr><th>ID</th><th>Name (shown on phone)</th><th>Payroll / QuickBooks name</th><th>PIN</th><th>Status</th><th>Notes</th><th></th></tr></thead><tbody>
+    <div class="panel"><table class="t"><thead><tr><th>ID</th><th>Name (shown on phone)</th><th>Payroll / QuickBooks name</th><th>Class</th><th>PIN</th><th>Status</th><th>Notes</th><th></th></tr></thead><tbody>
     ${list.map(e => `<tr><td class="num muted">${esc(e.EmpID)}</td><td><b>${esc(e.Name)}</b></td><td>${esc(e.PayrollName)}</td>
+      <td>${isSalaryEmp(e) ? '<span class="pill Submitted">Sales (salary)</span>' : '<span class="pill Open">Hourly</span>'}</td>
       <td>${e.PINSet ? '<span class="muted">set</span>' : '<span class="flag bad">none</span>'} <button class="btn link sm" data-pin="${esc(e.EmpID)}">Reset PIN</button></td>
       <td>${String(e.Active).toUpperCase() === 'FALSE' ? '<span class="pill Closed">Inactive</span>' : '<span class="pill Active">Active</span>'}</td><td class="muted">${esc(e.Notes)}</td><td><button class="btn sm" data-e="${esc(e.EmpID)}">Edit</button></td></tr>`).join('')}
     </tbody></table></div>
     <p class="muted">PINs are stored scrambled, so nobody (including the office) can look one up. If a tech forgets theirs, reset it and give them the new one. Five wrong PINs locks that tech out for 15 minutes, and a reset unlocks them right away.<br>
+    <b>Class:</b> <b>Hourly</b> is paid from timecards and exported to QuickBooks. <b>Sales (salary)</b> uses the app the same way, but their time is only for job costing. It stays out of payroll totals and the .IIF, and gets its own Excel download on the QuickBooks tab.<br>
     Set the <b>Payroll / QuickBooks name</b> to match QuickBooks exactly. Inactive employees can't sign in, and their past time is kept.</p>
 
     <div style="display:flex;align-items:center;margin:26px 0 12px"><h2 style="margin:0;font-size:18px">Office &amp; sales users</h2><span class="muted" style="margin-left:10px">people who can sign in to this dashboard</span><span class="spacer"></span><button class="btn pri" id="addUser">＋ Add user</button></div>
@@ -929,6 +942,7 @@ function editEmp(e){
       <div class="full"><label>Name (as shown on phone)</label><input id="mN" value="${esc(e.Name)}"></div>
       <div class="full"><label>Payroll / QuickBooks name</label><input id="mP" value="${esc(e.PayrollName)}" placeholder="Same as name if blank"></div>
       ${isNew ? `<div><label>PIN (4–6 digits)</label><input id="mPin" value="${randPin()}" inputmode="numeric" maxlength="6" style="font-family:var(--mono)"></div>` : ''}
+      <div><label>Class</label><select id="mC"><option value="Hourly" ${!isSalaryEmp(e) ? 'selected' : ''}>Hourly: paid from timecards</option><option value="Sales" ${isSalaryEmp(e) ? 'selected' : ''}>Sales (salary): job costing only</option></select></div>
       <div><label>Status</label><select id="mA"><option value="TRUE" ${String(e.Active).toUpperCase() !== 'FALSE' ? 'selected' : ''}>Active</option><option value="FALSE" ${String(e.Active).toUpperCase() === 'FALSE' ? 'selected' : ''}>Inactive</option></select></div>
       <div class="full"><label>Notes</label><input id="mNo" value="${esc(e.Notes)}"></div>
     </div><div class="err" id="mErr"></div>
@@ -936,7 +950,7 @@ function editEmp(e){
   $('#mGo').onclick = async () => {
     const pin = isNew ? $('#mPin').value.trim() : '';
     try {
-      const r = await call('adminSaveEmployee', { employee: { EmpID: e.EmpID, Name: $('#mN').value, PayrollName: $('#mP').value.trim() || $('#mN').value.trim(), PIN: pin, Active: $('#mA').value, Notes: $('#mNo').value } });
+      const r = await call('adminSaveEmployee', { employee: { EmpID: e.EmpID, Name: $('#mN').value, PayrollName: $('#mP').value.trim() || $('#mN').value.trim(), PIN: pin, Active: $('#mA').value, Notes: $('#mNo').value, Class: $('#mC').value } });
       S.employees = r.employees; render();
       if (isNew) showPin(r.employee.Name, pin); else { closeModal(); toast('Saved'); }
     } catch (err) { $('#mErr').textContent = err.message; }
@@ -979,7 +993,8 @@ function otAlloc(){
 function qbLines(opt){
   const q = S.settings, alloc = otAlloc();
   const out = { lines: [], skippedUnapproved: 0, skippedExported: 0, missingJobs: {}, editedAfter: 0 };
-  S.entries.filter(inRange).filter(e => e.Type !== 'Break' && e.Type !== 'Day')
+  const sal = salaryIds();
+  S.entries.filter(inRange).filter(e => e.Type !== 'Break' && e.Type !== 'Day' && !sal.has(e.EmpID))
     .sort((a, b) => a.Employee.localeCompare(b.Employee) || a.Date.localeCompare(b.Date) || (a.Start || '99').localeCompare(b.Start || '99'))
     .forEach(e => {
       if (opt.approvedOnly && e.Status !== 'Approved') { out.skippedUnapproved++; return; }
@@ -1022,7 +1037,7 @@ function renderQB(){
   const blankPI = [...new Set(r.lines.filter(l => l.xfer && !String(l.pitem || '').trim()).map(l => l.e.Type === 'PTO' ? 'PTO' : l.e.Type === 'Holiday' ? 'holiday' : l.ot ? 'overtime' : 'regular'))];
   // days whose job lines don't match the In/Out card would pay the wrong hours, so they block the export
   const dayIssues = [];
-  activeEmps().forEach(emp => { const dm = byDate(S.entries.filter(e => e.EmpID === emp.EmpID && inRange(e)));
+  hourlyEmps().forEach(emp => { const dm = byDate(S.entries.filter(e => e.EmpID === emp.EmpID && inRange(e)));
     Object.keys(dm).sort().forEach(d => dayProblems(emp.EmpID, d, dayInfo(dm[d])).filter(p => p.bad).forEach(p => dayIssues.push({ emp, t: p.t }))); });
   const tot = k => r.lines.filter(k).reduce((s, l) => s + l.hours, 0);
   const ids = [...new Set(r.lines.map(l => l.e.EntryID))];
@@ -1066,6 +1081,11 @@ function renderQB(){
       </tbody></table></div></div>
   </div>
   <div>
+    ${salaryEmps().length ? (() => { const sr = salaryCostRows(); const tot = sr.byJob.reduce((t, x) => t + x['Total Hrs'], 0); return `<div class="panel" style="border-color:#c7d2fe"><h3 style="background:var(--subbg)">Sales (salary) time: for manual entry</h3><div style="padding:12px 14px">
+      <p class="help" style="margin:0 0 10px">Not in the .IIF. Download job numbers and hours to cost their time against jobs by hand in QuickBooks.</p>
+      <div style="display:flex;gap:16px;margin-bottom:10px"><div><div class="muted" style="font-size:11px;font-weight:700;text-transform:uppercase">People</div><b class="num">${salaryEmps().length}</b></div><div><div class="muted" style="font-size:11px;font-weight:700;text-transform:uppercase">Jobs</div><b class="num">${new Set(sr.byJob.map(x => x['Job #'])).size}</b></div><div><div class="muted" style="font-size:11px;font-weight:700;text-transform:uppercase">Hours</div><b class="num">${h2(tot)}</b></div></div>
+      ${sr.unapproved ? `<div class="flag" style="display:block;padding:6px 8px;margin-bottom:8px">${sr.unapproved} of their entries aren't approved yet${S.qbApprovedOnly ? ' and are left out' : ''}.</div>` : ''}
+      <button class="btn pri" id="salXls" ${sr.byJob.length ? '' : 'disabled'}>⬇ Download Excel</button></div></div>`; })() : ''}
     <div class="panel"><h3>QuickBooks settings</h3><div style="padding:14px">
       <p class="help">Names must match your QuickBooks lists <b>exactly</b>, or QuickBooks will create new ones.</p>
       <div class="form" style="grid-template-columns:1fr">
@@ -1088,6 +1108,7 @@ function renderQB(){
     </div></div>
   </div></div>`;
   document.querySelectorAll('[data-goemp]').forEach(tr => tr.onclick = () => { S.emp = tr.dataset.goemp; S.view = 'sheets'; render(); });
+  if ($('#salXls')) $('#salXls').onclick = salaryExport;
   $('#qbAp').onchange = e => { S.qbApprovedOnly = e.target.checked; renderQB(); };
   $('#qbSk').onchange = e => { S.qbSkipExported = e.target.checked; renderQB(); };
   $('#qsSave').onclick = async () => {
@@ -1125,6 +1146,39 @@ function renderQB(){
   };
 }
 
+/* ---------- Sales (salary) job costing export ---------- */
+function salaryCostRows(){
+  const sal = salaryIds();
+  const all = S.entries.filter(inRange).filter(e => sal.has(e.EmpID) && (e.Type === 'Job' || e.Type === 'Travel' || e.Type === 'Shop'));
+  const unapproved = all.filter(e => e.Status !== 'Approved').length;
+  const list = all.filter(e => !S.qbApprovedOnly || e.Status === 'Approved').sort((a, b) => a.Employee.localeCompare(b.Employee) || a.Date.localeCompare(b.Date) || (a.Start || '').localeCompare(b.Start || ''));
+  const emp = id => S.employees.find(x => x.EmpID === id) || {};
+  const q = S.settings;
+  const m = {};
+  list.forEach(e => {
+    const k = e.EmpID + '|' + (e.JobNo || e.Type);
+    const j = job(e.JobNo) || {};
+    const r = m[k] || (m[k] = { 'Employee': emp(e.EmpID).PayrollName || e.Employee, 'Job #': e.JobNo || (e.Type === 'Shop' ? 'SHOP' : ''), 'QuickBooks Customer:Job': e.Type === 'Shop' ? (q.QBShopJob || '') : (j.QBJob || ''), 'Customer': j.CustomerName || j.Customer || '', 'Description': j.Description || '', 'Labor Hrs': 0, 'Travel Hrs': 0, 'Total Hrs': 0, 'Days': new Set() });
+    if (e.Type === 'Travel') r['Travel Hrs'] += +e.Hours; else r['Labor Hrs'] += +e.Hours;
+    r['Total Hrs'] += +e.Hours; r.Days.add(e.Date);
+  });
+  const byJob = Object.values(m).map(r => Object.assign({}, r, { 'Labor Hrs': +h2(r['Labor Hrs']), 'Travel Hrs': +h2(r['Travel Hrs']), 'Total Hrs': +h2(r['Total Hrs']), 'Days': r.Days.size }))
+    .sort((a, b) => a.Employee.localeCompare(b.Employee) || b['Total Hrs'] - a['Total Hrs']);
+  const byDay = list.map(e => { const j = job(e.JobNo) || {}; return { 'Date': fmtUS(e.Date), 'Day': DOW[parse(e.Date).getDay()], 'Employee': emp(e.EmpID).PayrollName || e.Employee, 'Job #': e.JobNo || '', 'QuickBooks Customer:Job': e.Type === 'Shop' ? (q.QBShopJob || '') : (j.QBJob || ''), 'Customer': j.CustomerName || j.Customer || '', 'Type': e.Type === 'Job' ? 'Labor' : e.Type, 'Service Item': e.Type === 'Job' ? q.QBItemLabor : e.Type === 'Travel' ? q.QBItemTravel : (q.QBItemShop || ''), 'Hours': +h2(e.Hours), 'Duration': dur(+e.Hours), 'Time': e.Start ? to12(e.Start) + '-' + to12(e.End) : '', 'Notes': e.Notes || '', 'Status': e.Status }; });
+  return { byJob, byDay, unapproved };
+}
+function salaryExport(){
+  const [from, to] = range(); const d = salaryCostRows();
+  if (!window.XLSX) { toast('Excel library not loaded. Check the internet connection and try again.', 4000); return; }
+  const wb = XLSX.utils.book_new();
+  const add = (rows, title, widths) => { const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ '(no data)': '' }]); ws['!cols'] = widths.map(w => ({ wch: w })); if (rows.length) ws['!autofilter'] = { ref: ws['!ref'] }; XLSX.utils.book_append_sheet(wb, ws, title); };
+  add(d.byJob, 'By Job', [24, 20, 38, 30, 30, 10, 10, 10, 6]);
+  add(d.byDay, 'By Day', [11, 5, 24, 20, 38, 30, 8, 12, 7, 9, 16, 34, 11]);
+  wb.Props = { Title: `${S.settings.CompanyName || ''} Sales (salary) job costing ${from} to ${to}` };
+  XLSX.writeFile(wb, `Sales_Salary_Job_Hours_${from}_to_${to}.xlsx`);
+  toast('Downloaded sales (salary) job hours', 3000);
+}
+
 /* ---------- modal ---------- */
 function modal(html){
   $('#modalHost').innerHTML = `<div class="scrim"><div class="modal">${html}</div></div>`;
@@ -1138,7 +1192,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal()
 /* ---------- export ---------- */
 function exportRows(){
   const [from, to] = range();
-  const emps = activeEmps();
+  const emps = hourlyEmps();
   const pname = id => { const e = S.employees.find(x => x.EmpID === id); return e ? (e.PayrollName || e.Name) : id; };
   const payroll = [];
   emps.forEach(e => { const s = summarize(e.EmpID); s.weeks.forEach(w => payroll.push({
@@ -1175,6 +1229,7 @@ function doExport(){
   add(d.detail, 'Time Detail', [11, 6, 20, 20, 9, 20, 10, 34, 30, 7, 7, 10, 7, 9, 11, 40, 30]);
   add(d.jobs, 'Job Hours', [20, 10, 34, 10, 10, 30, 20, 10, 10, 10]);
   add(d.qb, 'QuickBooks Lines', [11, 22, 34, 12, 16, 8, 9, 8, 20, 11, 6, 40]);
+  if (salaryEmps().length) add(salaryCostRows().byJob, 'Sales (salary) by Job', [24, 20, 38, 30, 30, 10, 10, 10, 6]);
   wb.Props = { Title: `${S.settings.CompanyName || ''} Timecard ${d.from} to ${d.to}` };
   XLSX.writeFile(wb, name + '.xlsx');
   const open = S.entries.filter(x => inRange(x) && x.Status !== 'Approved').length;
@@ -1191,7 +1246,7 @@ function doPrint(){
     if (S.view === 'payroll') {
       html += `<div class="pr-page">${head('Payroll Summary')}${$('#view .panel').outerHTML.replace(/<button[\s\S]*?<\/button>/g, '')}</div>`;
       if (!confirm('Also print an individual signed timesheet page for each employee?')) { finishPrint(html); return; }
-      emps.push(...activeEmps());
+      emps.push(...hourlyEmps());
     }
     emps.forEach(e => {
       const s = summarize(e.EmpID);
