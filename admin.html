@@ -150,7 +150,7 @@ table.t{width:100%;border-collapse:collapse}
     <div id="apiRow"><label>Server link (Apps Script URL, or <b>demo</b>)</label><input type="text" id="lgApi" placeholder="https://script.google.com/macros/s/…/exec"></div>
     <label>Your name</label><input type="text" id="lgUser" autocomplete="username">
     <label>Password</label><input type="password" id="lgPw" autocomplete="current-password">
-    <div id="lgDemo" class="help hidden" style="margin-top:8px">Demo sign-in: name <b>Demo</b>, password <b>demodemo</b> (office) · or <b>Sales</b> / <b>salesdemo</b> (sales view)</div>
+    <div id="lgDemo" class="help hidden" style="margin-top:8px">Demo sign-in: name <b>Demo</b>, password <b>demodemo</b> (office) · or <b>Sales</b> / <b>salesdemo</b> (Job Hours only)</div>
     <div class="err" id="lgErr"></div>
     <button class="btn pri" id="lgGo" style="width:100%;padding:10px">Sign in</button>
   </div>
@@ -442,7 +442,7 @@ function render(){
   // Sales: Job Hours only, view only
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('hidden', isSales() && b.dataset.v !== 'jobhours'));
   ['#xlsBtn','#printBtn'].forEach(x => $(x).classList.toggle('hidden', isSales()));
-  $('header.bar .logo small').textContent = isSales() ? 'Sales' : 'Office';
+  $('header.bar .logo small').textContent = isSales() ? 'Job Hours' : 'Office';
   document.querySelectorAll('#rangeMode button').forEach(b => b.classList.toggle('on', b.dataset.m === S.mode));
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === S.view));
   const pend = S.jobs.filter(j => j.Status === 'Pending').length;
@@ -492,9 +492,9 @@ function renderPayroll(){
       <td>${s.flags.slice(0, 3).map(f => `<span class="flag ${f.bad ? 'bad' : ''}">${esc(f.t)}</span>`).join('')}${s.flags.length > 3 ? `<span class="flag">+${s.flags.length - 3} more</span>` : ''}</td></tr>`).join('')}
     <tr class="tot"><td>Total (${rows.length})</td><td></td><td class="n">${h2(T('job'))}</td><td class="n">${h2(T('shop'))}</td><td class="n">${h2(T('travel'))}</td><td class="n">${h2(T('reg'))}</td><td class="n">${h2(T('ot'))}</td><td class="n">${h2(T('pto'))}</td><td class="n">${h2(T('hol'))}</td><td class="n">${h2(T('reg') + T('ot') + T('pto') + T('hol'))}</td><td class="n">${h2(T('brk'))}</td><td colspan="2"></td></tr>
     </tbody></table></div>
-    ${srows.length ? `<div class="panel"><h3>Sales (salary): job costing only <span class="muted" style="font-weight:500">— not paid hourly, not in the QuickBooks .IIF. Download their job hours on the QuickBooks tab.</span></h3>
+    ${srows.length ? `<div class="panel"><h3>Salary: job costing only <span class="muted" style="font-weight:500">— not paid hourly, not in the QuickBooks .IIF. Download their job hours on the QuickBooks tab.</span></h3>
     <table class="t"><thead><tr><th>Employee</th><th class="n">Days</th><th class="n">Job</th><th class="n">Shop</th><th class="n">Travel</th><th class="n">Total hrs</th><th class="n">PTO / Hol</th><th>Status</th><th>Check</th></tr></thead><tbody>
-    ${srows.map(({ e, s }) => `<tr class="click" data-emp="${esc(e.EmpID)}"><td><b>${esc(e.Name)}</b> <span class="pill Submitted">Sales</span></td>
+    ${srows.map(({ e, s }) => `<tr class="click" data-emp="${esc(e.EmpID)}"><td><b>${esc(e.Name)}</b> <span class="pill Submitted">Salary</span></td>
       <td class="n">${s.days || '<span class="zero">–</span>'}</td><td class="n">${hz(s.job)}</td><td class="n">${hz(s.shop)}</td><td class="n">${hz(s.travel)}</td><td class="n"><b>${hz(s.job + s.shop + s.travel)}</b></td><td class="n">${hz(s.pto + s.hol)}</td>
       <td>${statusOf(s.st)}</td><td>${s.flags.slice(0, 3).map(f => `<span class="flag ${f.bad ? 'bad' : ''}">${esc(f.t)}</span>`).join('')}</td></tr>`).join('')}
     </tbody></table></div>` : ''}
@@ -551,7 +551,7 @@ function renderSheets(){
   $('#view').innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap">
       <div class="empsel"><button class="btn" id="ePrev" ${idx <= 0 ? 'disabled' : ''}>‹</button>
-        <select id="empPick">${emps.map(e => `<option value="${esc(e.EmpID)}" ${e.EmpID === S.emp ? 'selected' : ''}>${esc(e.Name)}${isSalaryEmp(e) ? ' (Sales, salary)' : ''}</option>`).join('')}</select>
+        <select id="empPick">${emps.map(e => `<option value="${esc(e.EmpID)}" ${e.EmpID === S.emp ? 'selected' : ''}>${esc(e.Name)}${isSalaryEmp(e) ? ' (Salary)' : ''}</option>`).join('')}</select>
         <button class="btn" id="eNext" ${idx >= emps.length - 1 ? 'disabled' : ''}>›</button></div>
       ${s ? `<div class="muted">Regular <b class="num" style="color:var(--ink)">${h2(s.reg)}</b> · OT <b class="num ot">${h2(s.ot)}</b> · PTO/Hol <b class="num" style="color:var(--ink)">${h2(s.pto + s.hol)}</b> · ${statusOf(s.st)}</div>` : ''}
       <span class="spacer"></span>
@@ -869,20 +869,20 @@ function renderEmps(){
     <div style="display:flex;align-items:center;margin-bottom:12px"><h2 style="margin:0;font-size:18px">Technicians</h2><span class="spacer"></span><button class="btn pri" id="addEmp">＋ Add employee</button></div>
     <div class="panel"><table class="t"><thead><tr><th>ID</th><th>Name (shown on phone)</th><th>Payroll / QuickBooks name</th><th>Class</th><th>PIN</th><th>Status</th><th>Notes</th><th></th></tr></thead><tbody>
     ${list.map(e => `<tr><td class="num muted">${esc(e.EmpID)}</td><td><b>${esc(e.Name)}</b></td><td>${esc(e.PayrollName)}</td>
-      <td>${isSalaryEmp(e) ? '<span class="pill Submitted">Sales (salary)</span>' : '<span class="pill Open">Hourly</span>'}</td>
+      <td>${isSalaryEmp(e) ? '<span class="pill Submitted">Salary</span>' : '<span class="pill Open">Hourly</span>'}</td>
       <td>${e.PINSet ? '<span class="muted">set</span>' : '<span class="flag bad">none</span>'} <button class="btn link sm" data-pin="${esc(e.EmpID)}">Reset PIN</button></td>
       <td>${String(e.Active).toUpperCase() === 'FALSE' ? '<span class="pill Closed">Inactive</span>' : '<span class="pill Active">Active</span>'}</td><td class="muted">${esc(e.Notes)}</td><td><button class="btn sm" data-e="${esc(e.EmpID)}">Edit</button></td></tr>`).join('')}
     </tbody></table></div>
     <p class="muted">PINs are stored scrambled, so nobody (including the office) can look one up. If a tech forgets theirs, reset it and give them the new one. Five wrong PINs locks that tech out for 15 minutes, and a reset unlocks them right away.<br>
-    <b>Class:</b> <b>Hourly</b> is paid from timecards and exported to QuickBooks. <b>Sales (salary)</b> uses the app the same way, but their time is only for job costing. It stays out of payroll totals and the .IIF, and gets its own Excel download on the QuickBooks tab.<br>
+    <b>Class:</b> <b>Hourly</b> is paid from timecards and exported to QuickBooks. <b>Salary</b> uses the app the same way, but their time is only for job costing. It stays out of payroll totals and the .IIF, and gets its own Excel download on the QuickBooks tab.<br>
     Set the <b>Payroll / QuickBooks name</b> to match QuickBooks exactly. Inactive employees can't sign in, and their past time is kept.</p>
 
-    <div style="display:flex;align-items:center;margin:26px 0 12px"><h2 style="margin:0;font-size:18px">Office &amp; sales users</h2><span class="muted" style="margin-left:10px">people who can sign in to this dashboard</span><span class="spacer"></span><button class="btn pri" id="addUser">＋ Add user</button></div>
+    <div style="display:flex;align-items:center;margin:26px 0 12px"><h2 style="margin:0;font-size:18px">Dashboard users</h2><span class="muted" style="margin-left:10px">people who can sign in to this dashboard</span><span class="spacer"></span><button class="btn pri" id="addUser">＋ Add user</button></div>
     <div class="panel"><table class="t"><thead><tr><th>Name</th><th>Role</th><th>Status</th><th>Created</th><th>Last sign-in</th><th></th></tr></thead><tbody>
-    ${S.users.map(u => `<tr><td><b>${esc(u.Name)}</b>${u.Name === S.me ? ' <span class="muted">(you)</span>' : ''}</td><td>${(u.Role || 'Office') === 'Sales' ? '<span class="pill Submitted">Sales · Job Hours only</span>' : '<span class="pill Open">Office</span>'}</td><td>${String(u.Active).toUpperCase() === 'FALSE' ? '<span class="pill Closed">Inactive</span>' : '<span class="pill Active">Active</span>'}</td><td class="muted">${esc(u.CreatedAt)}</td><td class="muted">${esc(u.LastLogin)}</td>
-      <td style="white-space:nowrap"><button class="btn sm" data-urole="${esc(u.Name)}">${(u.Role || 'Office') === 'Sales' ? 'Make Office' : 'Make Sales'}</button> <button class="btn sm" data-ureset="${esc(u.Name)}">Reset password</button> <button class="btn sm" data-utoggle="${esc(u.Name)}">${String(u.Active).toUpperCase() === 'FALSE' ? 'Activate' : 'Deactivate'}</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No office users yet. Create one for each person in accounting.</td></tr>'}
+    ${S.users.map(u => `<tr><td><b>${esc(u.Name)}</b>${u.Name === S.me ? ' <span class="muted">(you)</span>' : ''}</td><td>${(u.Role || 'Office') === 'Sales' ? '<span class="pill Submitted">Job Hours only</span>' : '<span class="pill Open">Office</span>'}</td><td>${String(u.Active).toUpperCase() === 'FALSE' ? '<span class="pill Closed">Inactive</span>' : '<span class="pill Active">Active</span>'}</td><td class="muted">${esc(u.CreatedAt)}</td><td class="muted">${esc(u.LastLogin)}</td>
+      <td style="white-space:nowrap"><button class="btn sm" data-urole="${esc(u.Name)}">${(u.Role || 'Office') === 'Sales' ? 'Make Office' : 'Make Job Hours only'}</button> <button class="btn sm" data-ureset="${esc(u.Name)}">Reset password</button> <button class="btn sm" data-utoggle="${esc(u.Name)}">${String(u.Active).toUpperCase() === 'FALSE' ? 'Activate' : 'Deactivate'}</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No office users yet. Create one for each person in accounting.</td></tr>'}
     </tbody></table></div>
-    <p class="muted"><b>Office</b> users get the full dashboard. <b>Sales</b> users only see Job Hours (hours per job and per tech, view only, no export or print). The server enforces this, not just the screen. Each person signs in with their own name and password, so approvals and edits show who made them. Passwords need at least 8 characters and are stored scrambled. Five wrong tries locks that name out for 15 minutes.</p>
+    <p class="muted"><b>Office</b> users get the full dashboard. <b>Job Hours only</b> users (for example, salespeople) only see Job Hours (hours per job and per tech, view only, no export or print). The server enforces this, not just the screen. Each person signs in with their own name and password, so approvals and edits show who made them. Passwords need at least 8 characters and are stored scrambled. Five wrong tries locks that name out for 15 minutes.</p>
 
     <div style="display:flex;align-items:center;margin:26px 0 12px"><h2 style="margin:0;font-size:18px">Settings</h2></div>
     <div class="panel"><div style="padding:14px;display:flex;gap:24px;align-items:flex-end;flex-wrap:wrap">
@@ -909,8 +909,8 @@ function renderEmps(){
   document.querySelectorAll('[data-ureset]').forEach(b => b.onclick = () => editUser(S.users.find(u => u.Name === b.dataset.ureset)));
   document.querySelectorAll('[data-urole]').forEach(b => b.onclick = async () => {
     const u = S.users.find(x => x.Name === b.dataset.urole); const to = (u.Role || 'Office') === 'Sales' ? 'Office' : 'Sales';
-    if (!confirm(to === 'Sales' ? `Make ${u.Name} a Sales user? They'll only see Job Hours (view only).` : `Give ${u.Name} full Office access?`)) return;
-    try { const r = await call('adminSaveUser', { officeUser: { Name: u.Name, Role: to, Active: u.Active } }); S.users = r.users; toast(`${u.Name} is now ${to}`); render(); } catch (e) { fail(e); }
+    if (!confirm(to === 'Sales' ? `Make ${u.Name} Job Hours only? They'll only see Job Hours (view only).` : `Give ${u.Name} full Office access?`)) return;
+    try { const r = await call('adminSaveUser', { officeUser: { Name: u.Name, Role: to, Active: u.Active } }); S.users = r.users; toast(`${u.Name} is now ${to === 'Sales' ? 'Job Hours only' : 'Office'}`); render(); } catch (e) { fail(e); }
   });
   document.querySelectorAll('[data-utoggle]').forEach(b => b.onclick = async () => {
     const u = S.users.find(x => x.Name === b.dataset.utoggle); const act = String(u.Active).toUpperCase() === 'FALSE';
@@ -942,7 +942,7 @@ function editEmp(e){
       <div class="full"><label>Name (as shown on phone)</label><input id="mN" value="${esc(e.Name)}"></div>
       <div class="full"><label>Payroll / QuickBooks name</label><input id="mP" value="${esc(e.PayrollName)}" placeholder="Same as name if blank"></div>
       ${isNew ? `<div><label>PIN (4–6 digits)</label><input id="mPin" value="${randPin()}" inputmode="numeric" maxlength="6" style="font-family:var(--mono)"></div>` : ''}
-      <div><label>Class</label><select id="mC"><option value="Hourly" ${!isSalaryEmp(e) ? 'selected' : ''}>Hourly: paid from timecards</option><option value="Sales" ${isSalaryEmp(e) ? 'selected' : ''}>Sales (salary): job costing only</option></select></div>
+      <div><label>Class</label><select id="mC"><option value="Hourly" ${!isSalaryEmp(e) ? 'selected' : ''}>Hourly: paid from timecards</option><option value="Sales" ${isSalaryEmp(e) ? 'selected' : ''}>Salary: job costing only</option></select></div>
       <div><label>Status</label><select id="mA"><option value="TRUE" ${String(e.Active).toUpperCase() !== 'FALSE' ? 'selected' : ''}>Active</option><option value="FALSE" ${String(e.Active).toUpperCase() === 'FALSE' ? 'selected' : ''}>Inactive</option></select></div>
       <div class="full"><label>Notes</label><input id="mNo" value="${esc(e.Notes)}"></div>
     </div><div class="err" id="mErr"></div>
@@ -960,7 +960,7 @@ function editUser(u){
   const isNew = !u;
   modal(`<h3>${isNew ? 'Add office user' : 'Reset password — ' + esc(u.Name)}</h3>
     <div class="form" style="grid-template-columns:1fr">
-      ${isNew ? '<div><label>Name (what they type to sign in)</label><input id="uN" placeholder="e.g. Kim Smith"></div><div><label>Role</label><select id="uR"><option value="Office">Office: full access</option><option value="Sales">Sales: Job Hours only, view only</option></select></div>' : ''}
+      ${isNew ? '<div><label>Name (what they type to sign in)</label><input id="uN" placeholder="e.g. Kim Smith"></div><div><label>Role</label><select id="uR"><option value="Office">Office: full access</option><option value="Sales">Job Hours only: view only (e.g. salespeople)</option></select></div>' : ''}
       <div><label>${isNew ? 'Temporary password' : 'New password'} (8+ characters)</label><input id="uP" type="text" autocomplete="off"></div>
     </div><p class="help" style="margin-top:10px">They can change it later with <b>Change password</b> at the top of the dashboard.</p>
     <div class="err" id="uErr"></div><div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" id="uGo">${isNew ? 'Add user' : 'Set password'}</button></div>`);
@@ -1081,8 +1081,8 @@ function renderQB(){
       </tbody></table></div></div>
   </div>
   <div>
-    ${salaryEmps().length ? (() => { const sr = salaryCostRows(); const tot = sr.byJob.reduce((t, x) => t + x['Total Hrs'], 0); return `<div class="panel" style="border-color:#c7d2fe"><h3 style="background:var(--subbg)">Sales (salary) time: for manual entry</h3><div style="padding:12px 14px">
-      <p class="help" style="margin:0 0 10px">Not in the .IIF. Download job numbers and hours to cost their time against jobs by hand in QuickBooks.</p>
+    ${salaryEmps().length ? (() => { const sr = salaryCostRows(); const tot = sr.byJob.reduce((t, x) => t + x['Total Hrs'], 0); return `<div class="panel" style="border-color:#c7d2fe"><h3 style="background:var(--subbg)">Salary time: for manual entry</h3><div style="padding:12px 14px">
+      <p class="help" style="margin:0 0 10px">Salary employees aren't in the .IIF. Download their job numbers and hours to cost their time against jobs by hand in QuickBooks.</p>
       <div style="display:flex;gap:16px;margin-bottom:10px"><div><div class="muted" style="font-size:11px;font-weight:700;text-transform:uppercase">People</div><b class="num">${salaryEmps().length}</b></div><div><div class="muted" style="font-size:11px;font-weight:700;text-transform:uppercase">Jobs</div><b class="num">${new Set(sr.byJob.map(x => x['Job #'])).size}</b></div><div><div class="muted" style="font-size:11px;font-weight:700;text-transform:uppercase">Hours</div><b class="num">${h2(tot)}</b></div></div>
       ${sr.unapproved ? `<div class="flag" style="display:block;padding:6px 8px;margin-bottom:8px">${sr.unapproved} of their entries aren't approved yet${S.qbApprovedOnly ? ' and are left out' : ''}.</div>` : ''}
       <button class="btn pri" id="salXls" ${sr.byJob.length ? '' : 'disabled'}>⬇ Download Excel</button></div></div>`; })() : ''}
@@ -1174,9 +1174,9 @@ function salaryExport(){
   const add = (rows, title, widths) => { const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ '(no data)': '' }]); ws['!cols'] = widths.map(w => ({ wch: w })); if (rows.length) ws['!autofilter'] = { ref: ws['!ref'] }; XLSX.utils.book_append_sheet(wb, ws, title); };
   add(d.byJob, 'By Job', [24, 20, 38, 30, 30, 10, 10, 10, 6]);
   add(d.byDay, 'By Day', [11, 5, 24, 20, 38, 30, 8, 12, 7, 9, 16, 34, 11]);
-  wb.Props = { Title: `${S.settings.CompanyName || ''} Sales (salary) job costing ${from} to ${to}` };
-  XLSX.writeFile(wb, `Sales_Salary_Job_Hours_${from}_to_${to}.xlsx`);
-  toast('Downloaded sales (salary) job hours', 3000);
+  wb.Props = { Title: `${S.settings.CompanyName || ''} Salary job costing ${from} to ${to}` };
+  XLSX.writeFile(wb, `Salary_Job_Hours_${from}_to_${to}.xlsx`);
+  toast('Downloaded salary job hours', 3000);
 }
 
 /* ---------- modal ---------- */
@@ -1229,7 +1229,7 @@ function doExport(){
   add(d.detail, 'Time Detail', [11, 6, 20, 20, 9, 20, 10, 34, 30, 7, 7, 10, 7, 9, 11, 40, 30]);
   add(d.jobs, 'Job Hours', [20, 10, 34, 10, 10, 30, 20, 10, 10, 10]);
   add(d.qb, 'QuickBooks Lines', [11, 22, 34, 12, 16, 8, 9, 8, 20, 11, 6, 40]);
-  if (salaryEmps().length) add(salaryCostRows().byJob, 'Sales (salary) by Job', [24, 20, 38, 30, 30, 10, 10, 10, 6]);
+  if (salaryEmps().length) add(salaryCostRows().byJob, 'Salary by Job', [24, 20, 38, 30, 30, 10, 10, 10, 6]);
   wb.Props = { Title: `${S.settings.CompanyName || ''} Timecard ${d.from} to ${d.to}` };
   XLSX.writeFile(wb, name + '.xlsx');
   const open = S.entries.filter(x => inRange(x) && x.Status !== 'Approved').length;
